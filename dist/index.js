@@ -27521,6 +27521,8 @@ async function startVorpal(registryBackend, registryBackendS3Bucket, port, servi
     if (port) {
         args.push("--port", port);
     }
+    const hasContainerCredentials = Boolean(process.env.AWS_CONTAINER_CREDENTIALS_FULL_URI &&
+        process.env.AWS_CONTAINER_AUTHORIZATION_TOKEN_FILE);
     if (registryBackend === "s3") {
         if (!registryBackendS3Bucket) {
             throw new Error("registry-backend-s3-bucket is required when using s3 backend");
@@ -27528,13 +27530,13 @@ async function startVorpal(registryBackend, registryBackendS3Bucket, port, servi
         const awsAccessKeyId = process.env.AWS_ACCESS_KEY_ID;
         const awsDefaultRegion = process.env.AWS_DEFAULT_REGION;
         const awsSecretAccessKey = process.env.AWS_SECRET_ACCESS_KEY;
-        if (!awsAccessKeyId) {
+        if (!hasContainerCredentials && !awsAccessKeyId) {
             throw new Error("AWS_ACCESS_KEY_ID environment variable is required when using s3 backend");
         }
         if (!awsDefaultRegion) {
             throw new Error("AWS_DEFAULT_REGION environment variable is required when using s3 backend");
         }
-        if (!awsSecretAccessKey) {
+        if (!hasContainerCredentials && !awsSecretAccessKey) {
             throw new Error("AWS_SECRET_ACCESS_KEY environment variable is required when using s3 backend");
         }
         coreExports.info("AWS credentials validated for S3 backend");
@@ -27545,10 +27547,10 @@ async function startVorpal(registryBackend, registryBackendS3Bucket, port, servi
     const logFile = "/tmp/vorpal_output.log";
     const logFd = fs.openSync(logFile, "w");
     const env = { ...process.env };
-    if (registryBackend === "s3") {
-        env.AWS_ACCESS_KEY_ID = process.env.AWS_ACCESS_KEY_ID;
-        env.AWS_DEFAULT_REGION = process.env.AWS_DEFAULT_REGION;
-        env.AWS_SECRET_ACCESS_KEY = process.env.AWS_SECRET_ACCESS_KEY;
+    if (registryBackend === "s3" && hasContainerCredentials) {
+        delete env.AWS_ACCESS_KEY_ID;
+        delete env.AWS_SECRET_ACCESS_KEY;
+        delete env.AWS_SESSION_TOKEN;
     }
     const child = spawn("vorpal", args, {
         stdio: ["ignore", logFd, logFd],
