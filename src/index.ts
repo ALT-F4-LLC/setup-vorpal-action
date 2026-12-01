@@ -236,7 +236,19 @@ export async function installVorpal(
 
     core.info(`Downloading from ${releaseUrl}`);
 
-    await exec.exec("curl", ["-sSL", "-o", releaseAsset, releaseUrl]);
+    await exec.exec("curl", [
+      "--fail",
+      "--silent",
+      "--show-error",
+      "--location",
+      "--retry",
+      "3",
+      "--retry-delay",
+      "1",
+      "--output",
+      releaseAsset,
+      releaseUrl,
+    ]);
     await exec.exec("tar", ["-xzf", releaseAsset]);
 
     await verifyVorpalAttestation("vorpal", version, releaseAsset, githubToken);
