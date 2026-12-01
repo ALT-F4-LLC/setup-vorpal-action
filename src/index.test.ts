@@ -1,4 +1,5 @@
 import { jest, describe, it, expect } from "@jest/globals";
+import type { ChildProcess } from "child_process";
 import * as os from "os";
 import * as path from "path";
 
@@ -62,6 +63,39 @@ jest.unstable_mockModule("@actions/exec", () => ({
   exec: execMock,
 }));
 
+type MockSpawnOptions = {
+  env?: Record<string, string | undefined>;
+};
+
+const spawnMock = jest.fn() as unknown as jest.MockedFunction<
+  (command: string, args: string[], options: MockSpawnOptions) => ChildProcess
+>;
+
+spawnMock.mockReturnValue({
+  killed: false,
+  exitCode: null,
+  pid: 123,
+  unref: jest.fn(),
+} as unknown as ChildProcess);
+
+const fsOpenSyncMock = jest.fn(() => 1);
+const fsCloseSyncMock = jest.fn();
+const fsExistsSyncMock = jest.fn(() => false);
+const fsReadFileSyncMock = jest.fn(() => "");
+const fsWriteFileSyncMock = jest.fn();
+
+jest.unstable_mockModule("fs", () => ({
+  openSync: fsOpenSyncMock,
+  closeSync: fsCloseSyncMock,
+  existsSync: fsExistsSyncMock,
+  readFileSync: fsReadFileSyncMock,
+  writeFileSync: fsWriteFileSyncMock,
+}));
+
+jest.unstable_mockModule("child_process", () => ({
+  spawn: spawnMock,
+}));
+
 const fetchMock = jest.fn() as unknown as jest.MockedFunction<typeof fetch>;
 
 // `src/index.ts` calls `run()` unconditionally at module load. With `@actions/core.getInput`
@@ -72,7 +106,9 @@ const fetchMock = jest.fn() as unknown as jest.MockedFunction<typeof fetch>;
 fetchMock.mockRejectedValue(new Error("network disabled in tests"));
 global.fetch = fetchMock;
 
-const { getLatestVersion, installVorpal } = await import("./index.js");
+const { getLatestVersion, installVorpal, startVorpal } = await import(
+  "./index.js"
+);
 
 function mockJsonResponse(overrides: {
   ok?: boolean;
@@ -89,6 +125,65 @@ function mockJsonResponse(overrides: {
     json: async () => body,
   } as unknown as Response;
 }
+
+function replaceAwsEnvironment(
+  values: Record<string, string | undefined>,
+): () => void {
+  const previousValues = new Map<string, string | undefined>();
+
+  for (const [name, value] of Object.entries(values)) {
+    previousValues.set(name, process.env[name]);
+
+    if (value === undefined) {
+      delete process.env[name];
+    } else {
+      process.env[name] = value;
+    }
+  }
+
+  return () => {
+    for (const [name, value] of previousValues) {
+      if (value === undefined) {
+        delete process.env[name];
+      } else {
+        process.env[name] = value;
+      }
+    }
+  };
+}
+
+async function startS3WithEnvironment(
+  values: Record<string, string | undefined>,
+): Promise<MockSpawnOptions> {
+  const restoreEnvironment = replaceAwsEnvironment(values);
+  spawnMock.mockClear();
+  fsOpenSyncMock.mockClear();
+  jest.useFakeTimers();
+
+  try {
+    const start = startVorpal(
+      "s3",
+      "altf4llc-vorpal-registry",
+      "",
+      "agent,registry,worker",
+    );
+    await jest.advanceTimersByTimeAsync(2000);
+    await jest.advanceTimersByTimeAsync(500);
+    await start;
+
+    return spawnMock.mock.calls[0]?.[2] ?? {};
+  } finally {
+    jest.useRealTimers();
+    restoreEnvironment();
+  }
+}
+
+const containerCredentialEnvironment = {
+  AWS_DEFAULT_REGION: "us-west-2",
+  AWS_CONTAINER_CREDENTIALS_FULL_URI: "http://169.254.170.23/v1/credentials",
+  AWS_CONTAINER_AUTHORIZATION_TOKEN_FILE:
+    "/var/run/secrets/pods.amazonaws.com/serviceaccount/token",
+};
 
 describe("getLatestVersion", () => {
   it("resolves to the tag_name from a valid GitHub release response", async () => {
@@ -408,6 +503,138 @@ describe("installVorpal (download path attestation verification)", () => {
 
     for (const message of allCoreMessages) {
       expect(message).not.toContain(secretToken);
+    }
+  });
+});
+
+describe("startVorpal (S3 credential providers)", () => {
+  it("starts with Pod Identity container credentials and no static keys", async () => {
+    const options = await startS3WithEnvironment({
+      ...containerCredentialEnvironment,
+      AWS_ACCESS_KEY_ID: undefined,
+      AWS_SECRET_ACCESS_KEY: undefined,
+      AWS_SESSION_TOKEN: undefined,
+    });
+
+    expect(spawnMock).toHaveBeenCalledTimes(1);
+    expect(options.env).toMatchObject(containerCredentialEnvironment);
+    expect(options.env).not.toHaveProperty("AWS_ACCESS_KEY_ID");
+    expect(options.env).not.toHaveProperty("AWS_SECRET_ACCESS_KEY");
+    expect(options.env).not.toHaveProperty("AWS_SESSION_TOKEN");
+  });
+
+  it("isolates OIDC environment credentials from the registry service", async () => {
+    const options = await startS3WithEnvironment({
+      ...containerCredentialEnvironment,
+      AWS_ACCESS_KEY_ID: "oidc-access-key",
+      AWS_SECRET_ACCESS_KEY: "oidc-secret-key",
+      AWS_SESSION_TOKEN: "oidc-session-token",
+    });
+
+    expect(options.env).toMatchObject(containerCredentialEnvironment);
+    expect(options.env).not.toHaveProperty("AWS_ACCESS_KEY_ID");
+    expect(options.env).not.toHaveProperty("AWS_SECRET_ACCESS_KEY");
+    expect(options.env).not.toHaveProperty("AWS_SESSION_TOKEN");
+  });
+
+  it("isolates web identity and profile credentials from Pod Identity", async () => {
+    const options = await startS3WithEnvironment({
+      ...containerCredentialEnvironment,
+      AWS_ACCESS_KEY_ID: "oidc-access-key",
+      AWS_SECRET_ACCESS_KEY: "oidc-secret-key",
+      AWS_SESSION_TOKEN: "oidc-session-token",
+      AWS_WEB_IDENTITY_TOKEN_FILE:
+        "/var/run/secrets/eks.amazonaws.com/serviceaccount/token",
+      AWS_ROLE_ARN: "arn:aws:iam::123456789012:role/irsa-role",
+      AWS_ROLE_SESSION_NAME: "github-actions",
+      AWS_PROFILE: "custom-profile",
+      AWS_DEFAULT_PROFILE: "default-profile",
+      AWS_CONFIG_FILE: "/runner/.aws/config",
+      AWS_SHARED_CREDENTIALS_FILE: "/runner/.aws/credentials",
+    });
+
+    expect(options.env).toMatchObject({
+      ...containerCredentialEnvironment,
+      AWS_CONFIG_FILE: os.devNull,
+      AWS_SHARED_CREDENTIALS_FILE: os.devNull,
+    });
+    for (const name of [
+      "AWS_ACCESS_KEY_ID",
+      "AWS_SECRET_ACCESS_KEY",
+      "AWS_SESSION_TOKEN",
+      "AWS_WEB_IDENTITY_TOKEN_FILE",
+      "AWS_ROLE_ARN",
+      "AWS_ROLE_SESSION_NAME",
+      "AWS_PROFILE",
+      "AWS_DEFAULT_PROFILE",
+    ]) {
+      expect(options.env).not.toHaveProperty(name);
+    }
+  });
+
+  it("preserves static-key compatibility when container credentials are absent", async () => {
+    const options = await startS3WithEnvironment({
+      AWS_DEFAULT_REGION: "us-west-2",
+      AWS_CONTAINER_CREDENTIALS_FULL_URI: undefined,
+      AWS_CONTAINER_AUTHORIZATION_TOKEN_FILE: undefined,
+      AWS_ACCESS_KEY_ID: "static-access-key",
+      AWS_SECRET_ACCESS_KEY: "static-secret-key",
+      AWS_SESSION_TOKEN: "static-session-token",
+    });
+
+    expect(options.env).toMatchObject({
+      AWS_DEFAULT_REGION: "us-west-2",
+      AWS_ACCESS_KEY_ID: "static-access-key",
+      AWS_SECRET_ACCESS_KEY: "static-secret-key",
+      AWS_SESSION_TOKEN: "static-session-token",
+    });
+  });
+
+  it("accepts AWS_REGION without AWS_DEFAULT_REGION", async () => {
+    const options = await startS3WithEnvironment({
+      AWS_REGION: "us-west-2",
+      AWS_DEFAULT_REGION: undefined,
+      AWS_CONTAINER_CREDENTIALS_FULL_URI: undefined,
+      AWS_CONTAINER_AUTHORIZATION_TOKEN_FILE: undefined,
+      AWS_ACCESS_KEY_ID: "static-access-key",
+      AWS_SECRET_ACCESS_KEY: "static-secret-key",
+      AWS_SESSION_TOKEN: undefined,
+    });
+
+    expect(spawnMock).toHaveBeenCalledTimes(1);
+    expect(options.env).toMatchObject({
+      AWS_REGION: "us-west-2",
+      AWS_ACCESS_KEY_ID: "static-access-key",
+      AWS_SECRET_ACCESS_KEY: "static-secret-key",
+    });
+    expect(options.env).not.toHaveProperty("AWS_DEFAULT_REGION");
+  });
+
+  it("requires a static or container credential provider", async () => {
+    const restoreEnvironment = replaceAwsEnvironment({
+      AWS_DEFAULT_REGION: "us-west-2",
+      AWS_CONTAINER_CREDENTIALS_FULL_URI: undefined,
+      AWS_CONTAINER_AUTHORIZATION_TOKEN_FILE: undefined,
+      AWS_ACCESS_KEY_ID: undefined,
+      AWS_SECRET_ACCESS_KEY: undefined,
+      AWS_SESSION_TOKEN: undefined,
+    });
+    spawnMock.mockClear();
+
+    try {
+      await expect(
+        startVorpal(
+          "s3",
+          "altf4llc-vorpal-registry",
+          "",
+          "agent,registry,worker",
+        ),
+      ).rejects.toThrow(
+        "AWS_ACCESS_KEY_ID environment variable is required when using s3 backend",
+      );
+      expect(spawnMock).not.toHaveBeenCalled();
+    } finally {
+      restoreEnvironment();
     }
   });
 });

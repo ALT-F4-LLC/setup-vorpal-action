@@ -27,7 +27,7 @@ jobs:
         uses: ALT-F4-LLC/setup-vorpal-action@main
 ```
 
-### Advanced Usage with S3 Backend
+### Advanced Usage with S3 Backend (Static Credentials)
 
 ```yaml
 name: CI with S3 Registry
@@ -67,11 +67,36 @@ jobs:
 
 ## Environment Variables
 
-When using the S3 registry backend, the following environment variables are required:
+When using the S3 registry backend, provide an AWS region with `AWS_REGION` or
+`AWS_DEFAULT_REGION`, and use either EKS Pod Identity or static credentials.
+
+### EKS Pod Identity
+
+On an EKS runner configured with Pod Identity, EKS provides
+`AWS_CONTAINER_CREDENTIALS_FULL_URI` and
+`AWS_CONTAINER_AUTHORIZATION_TOKEN_FILE`. Static access keys are not required. Set
+the region as shown below; the action also accepts `AWS_DEFAULT_REGION`.
+
+```yaml
+steps:
+  - name: Setup Vorpal
+    uses: ALT-F4-LLC/setup-vorpal-action@main
+    with:
+      registry-backend: s3
+      registry-backend-s3-bucket: my-vorpal-registry
+      services: agent,registry,worker
+    env:
+      AWS_REGION: us-west-2
+```
+
+When both Pod Identity container credential variables are present, the action
+isolates the registry service from static credentials, web identity variables,
+and shared AWS profile files so the SDK can use the container credential provider.
+
+Without Pod Identity container credentials, provide these static credentials:
 
 - `AWS_ACCESS_KEY_ID`: AWS access key ID
 - `AWS_SECRET_ACCESS_KEY`: AWS secret access key
-- `AWS_DEFAULT_REGION`: AWS region
 
 ## Architecture Support
 

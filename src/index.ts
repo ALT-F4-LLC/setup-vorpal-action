@@ -406,6 +406,12 @@ export async function startVorpal(
     args.push("--port", port);
   }
 
+  const hasContainerCredentials = Boolean(
+    process.env.AWS_CONTAINER_CREDENTIALS_FULL_URI &&
+      process.env.AWS_CONTAINER_AUTHORIZATION_TOKEN_FILE,
+  );
+  let awsRegion: string | undefined;
+
   if (registryBackend === "s3") {
     if (!registryBackendS3Bucket) {
       throw new Error(
@@ -414,20 +420,20 @@ export async function startVorpal(
     }
 
     const awsAccessKeyId = process.env.AWS_ACCESS_KEY_ID;
-    const awsDefaultRegion = process.env.AWS_DEFAULT_REGION;
+    awsRegion = process.env.AWS_REGION || process.env.AWS_DEFAULT_REGION;
     const awsSecretAccessKey = process.env.AWS_SECRET_ACCESS_KEY;
 
-    if (!awsAccessKeyId) {
+    if (!hasContainerCredentials && !awsAccessKeyId) {
       throw new Error(
         "AWS_ACCESS_KEY_ID environment variable is required when using s3 backend",
       );
     }
-    if (!awsDefaultRegion) {
+    if (!awsRegion) {
       throw new Error(
-        "AWS_DEFAULT_REGION environment variable is required when using s3 backend",
+        "AWS_REGION or AWS_DEFAULT_REGION environment variable is required when using s3 backend",
       );
     }
-    if (!awsSecretAccessKey) {
+    if (!hasContainerCredentials && !awsSecretAccessKey) {
       throw new Error(
         "AWS_SECRET_ACCESS_KEY environment variable is required when using s3 backend",
       );
@@ -446,10 +452,26 @@ export async function startVorpal(
   const logFd = fs.openSync(logFile, "w");
   const env = { ...process.env };
 
-  if (registryBackend === "s3") {
-    env.AWS_ACCESS_KEY_ID = process.env.AWS_ACCESS_KEY_ID;
-    env.AWS_DEFAULT_REGION = process.env.AWS_DEFAULT_REGION;
-    env.AWS_SECRET_ACCESS_KEY = process.env.AWS_SECRET_ACCESS_KEY;
+  if (registryBackend === "s3" && awsRegion) {
+    env.AWS_REGION = awsRegion;
+  }
+
+  if (registryBackend === "s3" && hasContainerCredentials) {
+    for (const name of [
+      "AWS_ACCESS_KEY_ID",
+      "AWS_SECRET_ACCESS_KEY",
+      "AWS_SESSION_TOKEN",
+      "AWS_WEB_IDENTITY_TOKEN_FILE",
+      "AWS_ROLE_ARN",
+      "AWS_ROLE_SESSION_NAME",
+      "AWS_PROFILE",
+      "AWS_DEFAULT_PROFILE",
+    ]) {
+      delete env[name];
+    }
+
+    env.AWS_CONFIG_FILE = os.devNull;
+    env.AWS_SHARED_CREDENTIALS_FILE = os.devNull;
   }
 
   const child: ChildProcess = spawn("vorpal", args, {
