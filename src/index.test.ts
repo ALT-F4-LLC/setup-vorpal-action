@@ -555,6 +555,26 @@ describe("startVorpal (S3 credential providers)", () => {
     });
   });
 
+  it("accepts AWS_REGION without AWS_DEFAULT_REGION", async () => {
+    const options = await startS3WithEnvironment({
+      AWS_REGION: "us-west-2",
+      AWS_DEFAULT_REGION: undefined,
+      AWS_CONTAINER_CREDENTIALS_FULL_URI: undefined,
+      AWS_CONTAINER_AUTHORIZATION_TOKEN_FILE: undefined,
+      AWS_ACCESS_KEY_ID: "static-access-key",
+      AWS_SECRET_ACCESS_KEY: "static-secret-key",
+      AWS_SESSION_TOKEN: undefined,
+    });
+
+    expect(spawnMock).toHaveBeenCalledTimes(1);
+    expect(options.env).toMatchObject({
+      AWS_REGION: "us-west-2",
+      AWS_ACCESS_KEY_ID: "static-access-key",
+      AWS_SECRET_ACCESS_KEY: "static-secret-key",
+    });
+    expect(options.env).not.toHaveProperty("AWS_DEFAULT_REGION");
+  });
+
   it("requires a static or container credential provider", async () => {
     const restoreEnvironment = replaceAwsEnvironment({
       AWS_DEFAULT_REGION: "us-west-2",

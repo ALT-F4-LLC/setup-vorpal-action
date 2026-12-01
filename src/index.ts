@@ -410,6 +410,7 @@ export async function startVorpal(
     process.env.AWS_CONTAINER_CREDENTIALS_FULL_URI &&
       process.env.AWS_CONTAINER_AUTHORIZATION_TOKEN_FILE,
   );
+  let awsRegion: string | undefined;
 
   if (registryBackend === "s3") {
     if (!registryBackendS3Bucket) {
@@ -419,7 +420,7 @@ export async function startVorpal(
     }
 
     const awsAccessKeyId = process.env.AWS_ACCESS_KEY_ID;
-    const awsDefaultRegion = process.env.AWS_DEFAULT_REGION;
+    awsRegion = process.env.AWS_REGION || process.env.AWS_DEFAULT_REGION;
     const awsSecretAccessKey = process.env.AWS_SECRET_ACCESS_KEY;
 
     if (!hasContainerCredentials && !awsAccessKeyId) {
@@ -427,9 +428,9 @@ export async function startVorpal(
         "AWS_ACCESS_KEY_ID environment variable is required when using s3 backend",
       );
     }
-    if (!awsDefaultRegion) {
+    if (!awsRegion) {
       throw new Error(
-        "AWS_DEFAULT_REGION environment variable is required when using s3 backend",
+        "AWS_REGION or AWS_DEFAULT_REGION environment variable is required when using s3 backend",
       );
     }
     if (!hasContainerCredentials && !awsSecretAccessKey) {
@@ -450,6 +451,10 @@ export async function startVorpal(
   const logFile = "/tmp/vorpal_output.log";
   const logFd = fs.openSync(logFile, "w");
   const env = { ...process.env };
+
+  if (registryBackend === "s3" && awsRegion) {
+    env.AWS_REGION = awsRegion;
+  }
 
   if (registryBackend === "s3" && hasContainerCredentials) {
     delete env.AWS_ACCESS_KEY_ID;
