@@ -537,6 +537,41 @@ describe("startVorpal (S3 credential providers)", () => {
     expect(options.env).not.toHaveProperty("AWS_SESSION_TOKEN");
   });
 
+  it("isolates web identity and profile credentials from Pod Identity", async () => {
+    const options = await startS3WithEnvironment({
+      ...containerCredentialEnvironment,
+      AWS_ACCESS_KEY_ID: "oidc-access-key",
+      AWS_SECRET_ACCESS_KEY: "oidc-secret-key",
+      AWS_SESSION_TOKEN: "oidc-session-token",
+      AWS_WEB_IDENTITY_TOKEN_FILE:
+        "/var/run/secrets/eks.amazonaws.com/serviceaccount/token",
+      AWS_ROLE_ARN: "arn:aws:iam::123456789012:role/irsa-role",
+      AWS_ROLE_SESSION_NAME: "github-actions",
+      AWS_PROFILE: "custom-profile",
+      AWS_DEFAULT_PROFILE: "default-profile",
+      AWS_CONFIG_FILE: "/runner/.aws/config",
+      AWS_SHARED_CREDENTIALS_FILE: "/runner/.aws/credentials",
+    });
+
+    expect(options.env).toMatchObject({
+      ...containerCredentialEnvironment,
+      AWS_CONFIG_FILE: os.devNull,
+      AWS_SHARED_CREDENTIALS_FILE: os.devNull,
+    });
+    for (const name of [
+      "AWS_ACCESS_KEY_ID",
+      "AWS_SECRET_ACCESS_KEY",
+      "AWS_SESSION_TOKEN",
+      "AWS_WEB_IDENTITY_TOKEN_FILE",
+      "AWS_ROLE_ARN",
+      "AWS_ROLE_SESSION_NAME",
+      "AWS_PROFILE",
+      "AWS_DEFAULT_PROFILE",
+    ]) {
+      expect(options.env).not.toHaveProperty(name);
+    }
+  });
+
   it("preserves static-key compatibility when container credentials are absent", async () => {
     const options = await startS3WithEnvironment({
       AWS_DEFAULT_REGION: "us-west-2",

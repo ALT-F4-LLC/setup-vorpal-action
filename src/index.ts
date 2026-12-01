@@ -457,9 +457,21 @@ export async function startVorpal(
   }
 
   if (registryBackend === "s3" && hasContainerCredentials) {
-    delete env.AWS_ACCESS_KEY_ID;
-    delete env.AWS_SECRET_ACCESS_KEY;
-    delete env.AWS_SESSION_TOKEN;
+    for (const name of [
+      "AWS_ACCESS_KEY_ID",
+      "AWS_SECRET_ACCESS_KEY",
+      "AWS_SESSION_TOKEN",
+      "AWS_WEB_IDENTITY_TOKEN_FILE",
+      "AWS_ROLE_ARN",
+      "AWS_ROLE_SESSION_NAME",
+      "AWS_PROFILE",
+      "AWS_DEFAULT_PROFILE",
+    ]) {
+      delete env[name];
+    }
+
+    env.AWS_CONFIG_FILE = os.devNull;
+    env.AWS_SHARED_CREDENTIALS_FILE = os.devNull;
   }
 
   const child: ChildProcess = spawn("vorpal", args, {
