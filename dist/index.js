@@ -27405,7 +27405,19 @@ async function installVorpal(version, useLocalBuild, githubToken) {
         const releaseAsset = `vorpal-${arch}-${osName}.tar.gz`;
         const releaseUrl = `https://github.com/ALT-F4-LLC/vorpal/releases/download/${version}/${releaseAsset}`;
         coreExports.info(`Downloading from ${releaseUrl}`);
-        await execExports.exec("curl", ["-sSL", "-o", releaseAsset, releaseUrl]);
+        await execExports.exec("curl", [
+            "--fail",
+            "--silent",
+            "--show-error",
+            "--location",
+            "--retry",
+            "3",
+            "--retry-delay",
+            "1",
+            "--output",
+            releaseAsset,
+            releaseUrl,
+        ]);
         await execExports.exec("tar", ["-xzf", releaseAsset]);
         await verifyVorpalAttestation("vorpal", version, releaseAsset, githubToken);
         await execExports.exec("rm", [releaseAsset]);
