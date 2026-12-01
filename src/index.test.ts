@@ -78,6 +78,20 @@ spawnMock.mockReturnValue({
   unref: jest.fn(),
 } as unknown as ChildProcess);
 
+const fsOpenSyncMock = jest.fn(() => 1);
+const fsCloseSyncMock = jest.fn();
+const fsExistsSyncMock = jest.fn(() => false);
+const fsReadFileSyncMock = jest.fn(() => "");
+const fsWriteFileSyncMock = jest.fn();
+
+jest.unstable_mockModule("fs", () => ({
+  openSync: fsOpenSyncMock,
+  closeSync: fsCloseSyncMock,
+  existsSync: fsExistsSyncMock,
+  readFileSync: fsReadFileSyncMock,
+  writeFileSync: fsWriteFileSyncMock,
+}));
+
 jest.unstable_mockModule("child_process", () => ({
   spawn: spawnMock,
 }));
@@ -143,6 +157,7 @@ async function startS3WithEnvironment(
 ): Promise<MockSpawnOptions> {
   const restoreEnvironment = replaceAwsEnvironment(values);
   spawnMock.mockClear();
+  fsOpenSyncMock.mockClear();
   jest.useFakeTimers();
 
   try {
