@@ -106,9 +106,12 @@ const fetchMock = jest.fn() as unknown as jest.MockedFunction<typeof fetch>;
 fetchMock.mockRejectedValue(new Error("network disabled in tests"));
 global.fetch = fetchMock;
 
-const { getLatestVersion, installVorpal, startVorpal } = await import(
-  "./index.js"
-);
+const {
+  getLatestVersion,
+  installBubblewrapIfAptAvailable,
+  installVorpal,
+  startVorpal,
+} = await import("./index.js");
 
 function mockJsonResponse(overrides: {
   ok?: boolean;
@@ -230,6 +233,55 @@ describe("getLatestVersion", () => {
 
     await expect(getLatestVersion()).rejects.toThrow(
       "does not match expected version format",
+    );
+  });
+});
+
+describe("installBubblewrapIfAptAvailable", () => {
+  it("installs bubblewrap and libatomic1 in the same apt-get call", async () => {
+    execMock
+      .mockResolvedValueOnce(0) // apt-get --version
+      .mockResolvedValueOnce(0) // apt-get update
+      .mockResolvedValueOnce(0); // apt-get install
+
+    await installBubblewrapIfAptAvailable();
+
+    expect(execMock).toHaveBeenCalledTimes(3);
+    expect(execMock).toHaveBeenNthCalledWith(2, "sudo", ["apt-get", "update"]);
+    expect(execMock).toHaveBeenNthCalledWith(3, "sudo", [
+      "apt-get",
+      "install",
+      "-y",
+      "bubblewrap",
+      "libatomic1",
+    ]);
+  });
+
+  it("skips installing packages when neither apt command is available", async () => {
+    execMock.mockResolvedValueOnce(1).mockResolvedValueOnce(1);
+
+    await installBubblewrapIfAptAvailable();
+
+    expect(execMock).toHaveBeenCalledTimes(2);
+    expect(execMock).toHaveBeenLastCalledWith("apt", ["--version"], {
+      silent: true,
+      ignoreReturnCode: true,
+    });
+    expect(coreInfoMock).toHaveBeenCalledWith(
+      "apt/apt-get not available; skipping bubblewrap and libatomic1 install.",
+    );
+  });
+
+  it("warns and continues when package installation fails", async () => {
+    execMock
+      .mockResolvedValueOnce(0)
+      .mockResolvedValueOnce(0)
+      .mockRejectedValueOnce(new Error("apt failed"));
+
+    await installBubblewrapIfAptAvailable();
+
+    expect(coreWarningMock).toHaveBeenCalledWith(
+      "bubblewrap and libatomic1 install via apt skipped due to error: apt failed",
     );
   });
 });
