@@ -111,7 +111,7 @@ export async function run(): Promise<void> {
   }
 }
 
-async function installBubblewrapIfAptAvailable(): Promise<void> {
+export async function installBubblewrapIfAptAvailable(): Promise<void> {
   try {
     let aptCmd = "apt-get";
 
@@ -130,21 +130,31 @@ async function installBubblewrapIfAptAvailable(): Promise<void> {
     }
 
     if (code !== 0) {
-      core.info("apt/apt-get not available; skipping bubblewrap install.");
+      core.info(
+        "apt/apt-get not available; skipping bubblewrap and libatomic1 install.",
+      );
 
       return;
     }
 
-    core.info(`Detected ${aptCmd}. Installing bubblewrap...`);
+    core.info(`Detected ${aptCmd}. Installing bubblewrap and libatomic1...`);
 
     await exec.exec("sudo", [aptCmd, "update"]);
-    await exec.exec("sudo", [aptCmd, "install", "-y", "bubblewrap"]);
+    await exec.exec("sudo", [
+      aptCmd,
+      "install",
+      "-y",
+      "bubblewrap",
+      "libatomic1",
+    ]);
 
-    core.info("bubblewrap installation completed (apt).");
+    core.info("bubblewrap and libatomic1 installation completed (apt).");
   } catch (err) {
     const msg = err instanceof Error ? err.message : String(err);
 
-    core.warning(`bubblewrap install via apt skipped due to error: ${msg}`);
+    core.warning(
+      `bubblewrap and libatomic1 install via apt skipped due to error: ${msg}`,
+    );
   }
 }
 
