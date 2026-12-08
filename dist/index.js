@@ -27330,17 +27330,23 @@ async function installBubblewrapIfAptAvailable() {
             });
         }
         if (code !== 0) {
-            coreExports.info("apt/apt-get not available; skipping bubblewrap install.");
+            coreExports.info("apt/apt-get not available; skipping bubblewrap and libatomic1 install.");
             return;
         }
-        coreExports.info(`Detected ${aptCmd}. Installing bubblewrap...`);
+        coreExports.info(`Detected ${aptCmd}. Installing bubblewrap and libatomic1...`);
         await execExports.exec("sudo", [aptCmd, "update"]);
-        await execExports.exec("sudo", [aptCmd, "install", "-y", "bubblewrap"]);
-        coreExports.info("bubblewrap installation completed (apt).");
+        await execExports.exec("sudo", [
+            aptCmd,
+            "install",
+            "-y",
+            "bubblewrap",
+            "libatomic1",
+        ]);
+        coreExports.info("bubblewrap and libatomic1 installation completed (apt).");
     }
     catch (err) {
         const msg = err instanceof Error ? err.message : String(err);
-        coreExports.warning(`bubblewrap install via apt skipped due to error: ${msg}`);
+        coreExports.warning(`bubblewrap and libatomic1 install via apt skipped due to error: ${msg}`);
     }
 }
 async function setupBubblewrapAppArmor() {
@@ -27607,5 +27613,5 @@ async function startVorpal(registryBackend, registryBackendS3Bucket, port, servi
 }
 run();
 
-export { generateVorpalKeys, getLatestVersion, installVorpal, run, setupVorpalDirectories, startVorpal };
+export { generateVorpalKeys, getLatestVersion, installBubblewrapIfAptAvailable, installVorpal, run, setupVorpalDirectories, startVorpal };
 //# sourceMappingURL=index.js.map
