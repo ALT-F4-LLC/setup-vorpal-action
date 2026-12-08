@@ -317,6 +317,18 @@ describe("installVorpal (download path attestation verification)", () => {
 
     await installVorpal("0.4.0", false, token);
 
+    const curlCall = execMock.mock.calls.find((call) => call[0] === "curl");
+
+    expect(curlCall?.[1]).toEqual(
+      expect.arrayContaining([
+        "--fail",
+        "--show-error",
+        "--retry",
+        "3",
+        "--retry-delay",
+        "1",
+      ]),
+    );
     expect(calledCommands()).toEqual([
       "curl",
       "tar",
@@ -350,6 +362,16 @@ describe("installVorpal (download path attestation verification)", () => {
     expect(coreInfoMock).toHaveBeenCalledWith(
       expect.stringContaining("Verified Vorpal"),
     );
+  });
+
+  it("does not extract the release asset when curl reports a failed download", async () => {
+    execMock.mockRejectedValueOnce(new Error("curl returned HTTP 503"));
+
+    await expect(installVorpal("0.4.0", false, token)).rejects.toThrow(
+      "curl returned HTTP 503",
+    );
+
+    expect(calledCommands()).toEqual(["curl"]);
   });
 
   it("pins verification to --repo ALT-F4-LLC/vorpal --signer-workflow ALT-F4-LLC/vorpal/.github/workflows/vorpal.yaml", async () => {
